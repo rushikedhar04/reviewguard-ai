@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ReviewGuard AI — Fake Review Detection</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --orange: #FF9900; --dark: #131921; --blue: #146EB4; --light: #232F3E;
+      --red: #CC0000; --amber: #CC7700; --green: #067D62;
+      --gray: #F3F3F3; --white: #FFFFFF; --border: #DDD; --subtle: #666;
+    }
+
+    body { font-family: Arial, sans-serif; background: var(--gray); color: #111; min-height: 100vh; }
+
+    /* ── Nav ── */
+    .nav { background: var(--dark); padding: 10px 24px; display: flex; align-items: center; gap: 12px; }
+    .nav-logo { font-size: 20px; font-weight: 700; color: var(--orange); }
+    .nav-badge { background: var(--orange); color: var(--dark); font-size: 10px; font-weight: 700;
+                 padding: 2px 7px; border-radius: 3px; text-transform: uppercase; }
+    .mode-chip { background: #2A3A4A; color: #8BC4E8; font-size: 11px; padding: 3px 10px;
+                 border-radius: 20px; border: 1px solid #4A6A8A; margin-left: auto; }
+
+    /* ── Layout ── */
+    .container { max-width: 1160px; margin: 24px auto; padding: 0 18px; display: grid;
+                 grid-template-columns: 1fr 1fr; gap: 20px; }
+    .full { grid-column: 1 / -1; }
+
+    /* ── Hero ── */
+    .hero { background: var(--light); border-radius: 8px; padding: 22px 26px;
+            color: white; display: flex; align-items: center; gap: 20px; }
+    .hero-icon { font-size: 44px; }
+    .hero h1 { font-size: 24px; font-weight: 700; color: var(--orange); }
+    .hero p  { font-size: 13px; color: #BBB; margin-top: 5px; line-height: 1.5; }
+
+    /* ── Agent chips ── */
+    .agents-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .agent-chip { background: white; border: 1px solid var(--border); border-radius: 6px;
+                  padding: 7px 12px; font-size: 12px; display: flex; align-items: center; gap: 6px;
+                  box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    .agent-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .agent-chip.off .dot { background: #CCC; }
+    .agent-chip .lbl { font-weight: 700; }
+    .agent-chip .sub { color: var(--subtle); }
+
+    /* ── Tabs ── */
+    .tab-bar { display: flex; gap: 0; border-bottom: 2px solid var(--border); }
+    .tab-btn { background: none; border: none; padding: 11px 22px; font-size: 14px; font-weight: 600;
+               cursor: pointer; color: var(--subtle); border-bottom: 3px solid transparent;
+               margin-bottom: -2px; transition: color .15s; }
+    .tab-btn.active { color: var(--orange); border-bottom-color: var(--orange); }
+    .tab-btn:hover:not(.active) { color: #333; }
+
+    /* ── Card ── */
+    .card { background: white; border-radius: 8px; border: 1px solid var(--border);
+            padding: 20px 22px; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+    .card h2 { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+
+    /* ── Form ── */
+    label { font-size: 12px; font-weight: 600; color: var(--subtle); display: block; margin-bottom: 3px; }
+    textarea, input[type=number] { width: 100%; border: 1px solid var(--border); border-radius: 4px;
+      padding: 9px 11px; font-size: 13px; background: #FAFAFA; transition: border-color .2s; }
+    textarea:focus, input:focus { outline: none; border-color: var(--blue); background: white; }
+    textarea { resize: vertical; }
+    .form-row { margin-bottom: 12px; }
+    .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .preset-btns { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+    .preset-btn { font-size: 12px; padding: 5px 10px; border-radius: 4px; border: 1px solid var(--border);
+                  cursor: pointer; font-weight: 600; background: white; transition: background .15s; }
+    .preset-btn.fake        { border-color: var(--red);   color: var(--red); }
+    .preset-btn.suspicious  { border-color: #CC7700;       color: #CC7700; }
+    .preset-btn.legitimate  { border-color: var(--green);  color: var(--green); }
+    .preset-btn:hover { background: var(--gray); }
+
+    .btn-primary { width: 100%; background: var(--orange); color: var(--dark); font-weight: 700;
+                   font-size: 14px; border: none; border-radius: 6px; padding: 12px;
+                   cursor: pointer; margin-top: 4px; transition: filter .15s; }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:disabled { background: #CCC; cursor: not-allowed; filter: none; }
+
+    /* ── Single results ── */
+    #singleResults { display: none; }
+    .score-banner { border-radius: 7px; padding: 18px 20px; margin-bottom: 14px;
+                    display: flex; align-items: center; gap: 18px; }
+    .score-banner.red    { background: #FFF0F0; border: 1px solid #FFBBBB; }
+    .score-banner.orange { background: #FFF8EC; border: 1px solid #FFCC88; }
+    .score-banner.green  { background: #EDFAF5; border: 1px solid #88DDB0; }
+    .big-score { font-size: 52px; font-weight: 800; line-height: 1; min-width: 76px; }
+    .score-banner.red    .big-score { color: var(--red); }
+    .score-banner.orange .big-score { color: var(--amber); }
+    .score-banner.green  .big-score { color: var(--green); }
+    .decision-text { font-size: 20px; font-weight: 800; }
+    .score-banner.red    .decision-text { color: var(--red); }
+    .score-banner.orange .decision-text { color: var(--amber); }
+    .score-banner.green  .decision-text { color: var(--green); }
+    .action-text { font-size: 14px; margin-top: 5px; }
+
+    .agent-card { border: 1px solid var(--border); border-radius: 6px;
+                  padding: 12px 14px; margin-bottom: 10px; }
+    .agent-hdr  { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+    .agent-name { font-weight: 700; font-size: 13px; }
+    .agent-badge { font-weight: 800; font-size: 16px; padding: 2px 9px; border-radius: 4px; }
+    .agent-badge.high   { background: #FFE5E5; color: var(--red); }
+    .agent-badge.medium { background: #FFF3DC; color: var(--amber); }
+    .agent-badge.low    { background: #E5F8F1; color: var(--green); }
+    .bar-bg   { height: 5px; background: var(--gray); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+    .bar-fill { height: 100%; border-radius: 3px; transition: width .8s ease; }
+    .bar-fill.high   { background: var(--red); }
+    .bar-fill.medium { background: var(--orange); }
+    .bar-fill.low    { background: var(--green); }
+    .agent-reason { font-size: 12px; color: var(--subtle); line-height: 1.4; }
+    .agent-model  { font-size: 11px; color: #AAA; margin-top: 3px; }
+
+    /* ── Batch tab ── */
+    .batch-hero { background: var(--light); border-radius: 8px; padding: 20px 24px;
+                  color: white; display: flex; align-items: center; justify-content: space-between;
+                  gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+    .batch-hero-text h2 { font-size: 18px; font-weight: 700; color: var(--orange); }
+    .batch-hero-text p  { font-size: 13px; color: #BBB; margin-top: 4px; }
+    .btn-batch { background: var(--orange); color: var(--dark); font-weight: 700; font-size: 14px;
+                 border: none; border-radius: 6px; padding: 11px 28px; cursor: pointer;
+                 white-space: nowrap; transition: filter .15s; }
+    .btn-batch:hover { filter: brightness(1.08); }
+    .btn-batch:disabled { background: #CCC; cursor: not-allowed; filter: none; }
+
+    /* Summary stat cards */
+    .summary-row { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .stat-card { flex: 1; min-width: 120px; border-radius: 7px; padding: 14px 18px;
+                 text-align: center; border: 1px solid; }
+    .stat-card.total  { background: #F0F4FF; border-color: #BBCCEE; }
+    .stat-card.fake   { background: #FFF0F0; border-color: #FFBBBB; }
+    .stat-card.sus    { background: #FFF8EC; border-color: #FFCC88; }
+    .stat-card.legit  { background: #EDFAF5; border-color: #88DDB0; }
+    .stat-num  { font-size: 36px; font-weight: 800; line-height: 1; }
+    .stat-card.total  .stat-num { color: var(--blue); }
+    .stat-card.fake   .stat-num { color: var(--red); }
+    .stat-card.sus    .stat-num { color: var(--amber); }
+    .stat-card.legit  .stat-num { color: var(--green); }
+    .stat-lbl  { font-size: 12px; font-weight: 600; color: var(--subtle); margin-top: 4px; }
+
+    /* Results table */
+    .table-wrap { overflow-x: auto; border-radius: 7px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead th { background: var(--dark); color: white; padding: 10px 12px;
+               text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase;
+               letter-spacing: 0.4px; white-space: nowrap; }
+    tbody tr { border-bottom: 1px solid var(--border); transition: background .1s; }
+    tbody tr:hover { background: #FAFAFA; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody td { padding: 10px 12px; vertical-align: middle; }
+    .td-num   { font-weight: 700; color: var(--subtle); width: 32px; }
+    .td-prod  { font-weight: 600; white-space: nowrap; }
+    .td-rev   { color: #444; max-width: 260px; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
+    .td-score { font-weight: 800; text-align: center; width: 60px; }
+    .verdict-badge { display: inline-block; padding: 3px 10px; border-radius: 4px;
+                     font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .verdict-badge.FAKE       { background: #FFE5E5; color: var(--red); }
+    .verdict-badge.SUSPICIOUS { background: #FFF3DC; color: var(--amber); }
+    .verdict-badge.LEGITIMATE { background: #E5F8F1; color: var(--green); }
+    tr.row-fake       { background: #FFFAFA; }
+    tr.row-suspicious { background: #FFFDF5; }
+    tr.row-legitimate { background: #FAFFFC; }
+
+    /* Spinner */
+    .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(0,0,0,.15);
+               border-top-color: var(--dark); border-radius: 50%;
+               animation: spin .6s linear infinite; vertical-align: middle; margin-right: 6px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .footer { grid-column: 1/-1; text-align: center; padding: 18px; color: var(--subtle); font-size: 11px; }
+  </style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">🛡️ ReviewGuard AI</span>
+  <span class="nav-badge">Amazon Nova</span>
+  <span class="mode-chip" id="modeBadge">Loading…</span>
+</nav>
+
+<div class="container">
+
+  <!-- Hero -->
+  <div class="hero full">
+    <div class="hero-icon">🛡️</div>
+    <div>
+      <h1>ReviewGuard AI — Fake Review Detection</h1>
+      <p>5 AI agents powered by <strong>Amazon Nova 2 Lite</strong> analyze every review for
+         authenticity. Protecting customers and honest sellers at scale.</p>
+    </div>
+  </div>
+
+  <!-- Agent chips -->
+  <div class="agents-row full">
+    <div class="agent-chip off"><div class="dot"></div><span class="lbl">Pattern Detective</span><span class="sub">&nbsp;Agent 1 · soon</span></div>
+    <div class="agent-chip">    <div class="dot"></div><span class="lbl">Language Expert</span> <span class="sub">&nbsp;Agent 2 · Nova 2 Lite</span></div>
+    <div class="agent-chip off"><div class="dot"></div><span class="lbl">Image Inspector</span> <span class="sub">&nbsp;Agent 3 · soon</span></div>
+    <div class="agent-chip">    <div class="dot"></div><span class="lbl">Reviewer Profiler</span><span class="sub">&nbsp;Agent 4 · Heuristics</span></div>
+    <div class="agent-chip off"><div class="dot"></div><span class="lbl">Seller Investigator</span><span class="sub">&nbsp;Agent 5 · soon</span></div>
+  </div>
+
+  <!-- Tab bar -->
+  <div class="tab-bar full">
+    <button class="tab-btn active" onclick="switchTab('single', this)">🔍 Single Review</button>
+    <button class="tab-btn"        onclick="switchTab('batch',  this)">📊 Batch Analysis — 25 Reviews</button>
+  </div>
+
+  <!-- ══════════════ SINGLE TAB ══════════════ -->
+  <div id="singlePanel" class="tab-panel" style="display: contents;">
+
+    <!-- Input card -->
+    <div class="card">
+      <h2>🔍 Analyze a Review</h2>
+      <div class="preset-btns">
+        <button class="preset-btn fake"       onclick="loadPreset('fake')">⚠️ Obvious Fake</button>
+        <button class="preset-btn suspicious" onclick="loadPreset('suspicious')">🤔 Suspicious</button>
+        <button class="preset-btn legitimate" onclick="loadPreset('legitimate')">✅ Legitimate</button>
+      </div>
+      <div class="form-row">
+        <label>Review Text</label>
+        <textarea id="reviewText" rows="5" placeholder="Paste a review or click a preset…"></textarea>
+      </div>
+      <div class="form-row">
+        <label>Reviewer Metadata</label>
+        <div class="meta-grid">
+          <div><label>Account Age (days)</label><input type="number" id="accountAge" value="365" min="0"></div>
+          <div><label>Total Reviews</label>     <input type="number" id="totalReviews" value="12" min="0"></div>
+          <div><label>5-Star % (0–100)</label>  <input type="number" id="fiveStarPct" value="60" min="0" max="100"></div>
+          <div><label>Verified Purchases</label><input type="number" id="verifiedPurchases" value="12" min="0"></div>
+        </div>
+      </div>
+      <button class="btn-primary" id="analyzeBtn" onclick="analyzeReview()">🔍 Analyze with ReviewGuard AI</button>
+    </div>
+
+    <!-- Results card -->
+    <div class="card">
+      <h2>📊 Analysis Results</h2>
+      <div id="singlePlaceholder" style="color:#999;font-size:13px;padding:40px 0;text-align:center;">
+        Submit a review on the left to see AI analysis here.
+      </div>
+      <div id="singleResults">
+        <div class="score-banner" id="scoreBanner">
+          <div><div class="big-score" id="bigScore">—</div><div style="font-size:11px;color:var(--subtle);margin-top:2px;">Risk Score / 100</div></div>
+          <div><div class="decision-text" id="decisionText">—</div><div class="action-text" id="actionText">—</div></div>
+        </div>
+        <div class="agent-card">
+          <div class="agent-hdr"><span class="agent-name">📝 Agent 2 — Language Expert</span><span class="agent-badge" id="langBadge">—</span></div>
+          <div class="bar-bg"><div class="bar-fill" id="langBar" style="width:0%"></div></div>
+          <div class="agent-reason" id="langReason">—</div>
+          <div class="agent-model"  id="langModel">—</div>
+        </div>
+        <div class="agent-card">
+          <div class="agent-hdr"><span class="agent-name">👤 Agent 4 — Reviewer Profiler</span><span class="agent-badge" id="revBadge">—</span></div>
+          <div class="bar-bg"><div class="bar-fill" id="revBar" style="width:0%"></div></div>
+          <div class="agent-reason" id="revReason">—</div>
+          <div class="agent-model"  id="revModel">—</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /singlePanel -->
+
+  <!-- ══════════════ BATCH TAB ══════════════ -->
+  <div id="batchPanel" class="tab-panel full" style="display:none;">
+
+    <div class="card">
+      <!-- Batch hero -->
+      <div class="batch-hero">
+        <div class="batch-hero-text">
+          <h2>📊 Batch Analysis — Sample Review Dataset</h2>
+          <p>25 Amazon product reviews across 5 categories: Wireless Charger · Bluetooth Headphones · Coffee Maker · Protein Powder · Phone Case</p>
+        </div>
+        <button class="btn-batch" id="batchBtn" onclick="runBatch()">▶ Run Batch Analysis</button>
+      </div>
+
+      <!-- Summary stats (hidden until analysis runs) -->
+      <div id="batchSummary" style="display:none; margin-bottom:16px;">
+        <div class="summary-row">
+          <div class="stat-card total"><div class="stat-num" id="statTotal">—</div><div class="stat-lbl">TOTAL REVIEWS</div></div>
+          <div class="stat-card fake" ><div class="stat-num" id="statFake">—</div> <div class="stat-lbl">🚫 FAKE</div></div>
+          <div class="stat-card sus"  ><div class="stat-num" id="statSus">—</div>  <div class="stat-lbl">⚠️ SUSPICIOUS</div></div>
+          <div class="stat-card legit"><div class="stat-num" id="statLegit">—</div><div class="stat-lbl">✅ LEGITIMATE</div></div>
+        </div>
+        <p style="font-size:12px;color:var(--subtle);margin-bottom:12px;">
+          <strong id="fakePct">—</strong> of reviews flagged for removal or review.
+          Analysis powered by <strong>Amazon Nova 2 Lite</strong>.
+        </p>
+      </div>
+
+      <!-- Results table (hidden until analysis runs) -->
+      <div id="batchTableWrap" style="display:none;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Product</th>
+                <th>Review</th>
+                <th style="text-align:center;">Language</th>
+                <th style="text-align:center;">Reviewer</th>
+                <th style="text-align:center;">Final</th>
+                <th>Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="batchBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /batchPanel -->
+
+  <div class="footer full">
+    ReviewGuard AI — Amazon Nova AI Hackathon 2026 &nbsp;|&nbsp;
+    Amazon Nova 2 Lite via Amazon Bedrock &nbsp;|&nbsp;
+    Built by Rushi Konduru
+  </div>
+
+</div><!-- /container -->
+
+<script>
+  // ── Preset data ────────────────────────────────────────────────────────────
+  const PRESETS = {
+    fake: { review: "Amazing product!!! Best thing ever!!! Highly recommend!!! 5 stars!!!",
+            age: 3, total: 150, pct: 100, vp: 0 },
+    suspicious: { review: "Good product, works as described. Happy with purchase.",
+                  age: 15, total: 50, pct: 90, vp: 10 },
+    legitimate: { review: "I bought this charger for my iPhone 13 Pro. It charges fast and the cable is durable. Had it for 3 months, still working great. Only issue is it gets slightly warm during fast charging but that seems normal. Would buy again.",
+                  age: 730, total: 12, pct: 60, vp: 12 },
+  };
+
+  function loadPreset(key) {
+    const p = PRESETS[key];
+    document.getElementById("reviewText").value        = p.review;
+    document.getElementById("accountAge").value        = p.age;
+    document.getElementById("totalReviews").value      = p.total;
+    document.getElementById("fiveStarPct").value       = p.pct;
+    document.getElementById("verifiedPurchases").value = p.vp;
+  }
+
+  // ── Tab switching ─────────────────────────────────────────────────────────
+  function switchTab(tab, btn) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const single = document.getElementById("singlePanel");
+    const batch  = document.getElementById("batchPanel");
+    if (tab === "single") {
+      single.style.display = "contents";
+      batch.style.display  = "none";
+    } else {
+      single.style.display = "none";
+      batch.style.display  = "block";
+    }
+  }
+
+  // ── Risk class helper ─────────────────────────────────────────────────────
+  function rc(score) {
+    return score >= 60 ? "high" : score >= 30 ? "medium" : "low";
+  }
+
+  // ── Single analysis ───────────────────────────────────────────────────────
+  async function analyzeReview() {
+    const text = document.getElementById("reviewText").value.trim();
+    if (!text) { alert("Please enter a review or pick a preset."); return; }
+    const btn = document.getElementById("analyzeBtn");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Analyzing with Amazon Nova 2 Lite…';
+
+    try {
+      const resp = await fetch("/analyze", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          review_text: text,
+          reviewer_data: {
+            account_age_days:     parseInt(document.getElementById("accountAge").value)        || 0,
+            total_reviews:        parseInt(document.getElementById("totalReviews").value)      || 0,
+            five_star_percentage: parseInt(document.getElementById("fiveStarPct").value)       || 0,
+            verified_purchases:   parseInt(document.getElementById("verifiedPurchases").value) || 0,
+          }
+        }),
+      });
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+      renderSingle(data);
+    } catch(e) { alert("Error: " + e.message); }
+    finally {
+      btn.disabled = false;
+      btn.innerHTML = "🔍 Analyze with ReviewGuard AI";
+    }
+  }
+
+  function renderSingle(d) {
+    document.getElementById("singlePlaceholder").style.display = "none";
+    document.getElementById("singleResults").style.display = "block";
+    const banner = document.getElementById("scoreBanner");
+    banner.className = "score-banner " + d.color;
+    document.getElementById("bigScore").textContent    = d.final_score;
+    document.getElementById("decisionText").textContent = d.decision;
+    document.getElementById("actionText").textContent   = d.action;
+
+    const lang = d.agents.language_expert;
+    const lc   = rc(lang.score);
+    document.getElementById("langBadge").textContent  = lang.score + "/100";
+    document.getElementById("langBadge").className    = "agent-badge " + lc;
+    document.getElementById("langBar").style.width    = lang.score + "%";
+    document.getElementById("langBar").className      = "bar-fill " + lc;
+    document.getElementById("langReason").textContent = lang.reason;
+    document.getElementById("langModel").textContent  = "Model: " + lang.model;
+
+    const rev = d.agents.reviewer_profiler;
+    const rvc = rc(rev.score);
+    document.getElementById("revBadge").textContent  = rev.score + "/100";
+    document.getElementById("revBadge").className    = "agent-badge " + rvc;
+    document.getElementById("revBar").style.width    = rev.score + "%";
+    document.getElementById("revBar").className      = "bar-fill " + rvc;
+    document.getElementById("revReason").textContent = rev.reason;
+    document.getElementById("revModel").textContent  = "Model: " + rev.model;
+  }
+
+  // ── Batch analysis ────────────────────────────────────────────────────────
+  async function runBatch() {
+    const btn = document.getElementById("batchBtn");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Analyzing 25 reviews…';
+    document.getElementById("batchSummary").style.display   = "none";
+    document.getElementById("batchTableWrap").style.display = "none";
+
+    try {
+      const resp = await fetch("/analyze-batch", { method: "POST" });
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+      renderBatch(data);
+    } catch(e) { alert("Error: " + e.message); }
+    finally {
+      btn.disabled = false;
+      btn.innerHTML = "▶ Run Batch Analysis";
+    }
+  }
+
+  function renderBatch(data) {
+    const s = data.summary;
+    document.getElementById("statTotal").textContent = s.total;
+    document.getElementById("statFake").textContent  = s.fake;
+    document.getElementById("statSus").textContent   = s.suspicious;
+    document.getElementById("statLegit").textContent = s.legitimate;
+    const flagged = s.fake + s.suspicious;
+    document.getElementById("fakePct").textContent   =
+      Math.round(flagged / s.total * 100) + "% (" + flagged + " of " + s.total + " reviews)";
+    document.getElementById("batchSummary").style.display = "block";
+
+    const tbody = document.getElementById("batchBody");
+    tbody.innerHTML = "";
+    data.results.forEach(r => {
+      const short = r.review_text.length > 65
+        ? r.review_text.slice(0, 65) + "…"
+        : r.review_text;
+
+      const scoreColor = r.final_score >= 60 ? "var(--red)"
+                       : r.final_score >= 30 ? "var(--amber)"
+                       : "var(--green)";
+
+      const tr = document.createElement("tr");
+      tr.className = "row-" + r.decision.toLowerCase();
+      tr.innerHTML = `
+        <td class="td-num">${r.id}</td>
+        <td class="td-prod">${r.product}</td>
+        <td class="td-rev" title="${r.review_text.replace(/"/g, '&quot;')}">${short}</td>
+        <td class="td-score" style="color:${r.language_score >= 60 ? 'var(--red)' : r.language_score >= 30 ? 'var(--amber)' : 'var(--green)'}">
+          ${r.language_score}
+        </td>
+        <td class="td-score" style="color:${r.reviewer_score >= 60 ? 'var(--red)' : r.reviewer_score >= 30 ? 'var(--amber)' : 'var(--green)'}">
+          ${r.reviewer_score}
+        </td>
+        <td class="td-score" style="color:${scoreColor};font-size:15px;">${r.final_score}</td>
+        <td><span class="verdict-badge ${r.decision}">${r.decision}</span></td>
+      `;
+      tbody.appendChild(tr);
+    });
+    document.getElementById("batchTableWrap").style.display = "block";
+  }
+
+  // ── On load ───────────────────────────────────────────────────────────────
+  window.addEventListener("DOMContentLoaded", async () => {
+    try {
+      const info = await (await fetch("/health")).json();
+      const chip = document.getElementById("modeBadge");
+      if (info.mock_mode) {
+        chip.textContent = "🎭 Demo Mode (mock)";
+        chip.style.color = "#F0A800"; chip.style.borderColor = "#8A6000";
+      } else {
+        chip.textContent = "🟢 Live — AWS Bedrock";
+        chip.style.color = "#6BDB9E"; chip.style.borderColor = "#2A7A4A";
+      }
+    } catch {}
+    loadPreset("fake");
+  });
+</script>
+</body>
+</html>
